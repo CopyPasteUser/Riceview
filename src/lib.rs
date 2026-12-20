@@ -1,0 +1,6 @@
+//! RiceView: a lightweight, riceable image viewer for the RiceBowl desktop.
+pub mod config;
+pub mod i18n;
+pub mod skin;
+pub mod system_scheme;
+pub mod ui;

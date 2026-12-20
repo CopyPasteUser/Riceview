@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=RiceView
+GenericName=Image Viewer
+GenericName[de]=Bildbetrachter
+Comment=A lightweight riceable image viewer
+Comment[de]=Ein schlanker, riceable Bildbetrachter
+Exec=riceview %f
+Icon=riceview
+Terminal=false
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;image/svg+xml;
+Keywords=image;photo;viewer;pictures;preview;
+StartupNotify=true
+StartupWMClass=riceview
