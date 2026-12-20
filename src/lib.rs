@@ -5,3 +5,4 @@ pub mod image_io;
 pub mod skin;
 pub mod system_scheme;
 pub mod ui;
+pub mod viewer;
