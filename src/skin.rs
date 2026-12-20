@@ -335,6 +335,25 @@ pub fn apply_visuals(ctx: &egui::Context, skin: Theme, dark: bool) {
     });
 }
 
+/// Style of the top-level menu titles (used in Luna skin).
+pub fn menu_bar_style(skin: Theme, dark: bool) -> StyleModifier {
+    let p = palette(skin, dark);
+    StyleModifier::from(move |style: &mut Style| {
+        egui::containers::menu::menu_style(style);
+        style.spacing.button_padding = egui::vec2(6.0, 2.0);
+        style.spacing.item_spacing.x = 0.0;
+        let w = &mut style.visuals.widgets;
+        for v in [&mut w.hovered, &mut w.open, &mut w.active] {
+            v.weak_bg_fill = p.menu_hl;
+            v.bg_fill = p.menu_hl;
+            v.bg_stroke = Stroke::NONE;
+            v.fg_stroke.color = p.menu_hl_text;
+            v.corner_radius = CornerRadius::same(0);
+        }
+        w.inactive.fg_stroke.color = p.text;
+    })
+}
+
 /// Style of drop-down menus (popups).
 pub fn menu_popup_style(skin: Theme, dark: bool) -> StyleModifier {
     let p = palette(skin, dark);
