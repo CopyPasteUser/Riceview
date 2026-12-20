@@ -32,6 +32,17 @@ pub struct Palette {
     pub status_bg: Color32,
     pub error: Color32,
     pub radius: u8,
+    /// Hard-contour noir-comic styling (Phantom skin).
+    pub phantom: bool,
+}
+
+/// Phantom accent and hover accent.
+pub const PHANTOM_RED: Color32 = Color32::from_rgb(0xD9, 0x04, 0x16);
+pub const PHANTOM_RED_HOVER: Color32 = Color32::from_rgb(0xFF, 0x1F, 0x33);
+
+/// Panel / bar outline: hard 2 px for Phantom, 1 px otherwise.
+pub fn edge(p: Palette) -> Stroke {
+    Stroke::new(if p.phantom { 2.0_f32 } else { 1.0_f32 }, p.border)
 }
 
 pub fn rgb(hex: u32) -> Color32 {
@@ -46,6 +57,48 @@ pub fn supports_dark(skin: Theme) -> bool {
 pub fn palette(skin: Theme, dark: bool) -> Palette {
     let dark = dark && supports_dark(skin);
     match (skin, dark) {
+        (Theme::Phantom, true) => Palette {
+            dark: true,
+            chrome: rgb(0x0A0A0C),
+            menu_bar: rgb(0x141418),
+            canvas_bg: rgb(0x0A0A0C),
+            panel_bg: rgb(0x141418),
+            text: rgb(0xFFFFFF),
+            subtle: rgb(0xB8B8C0),
+            border: rgb(0xFFFFFF),
+            sel_bg: PHANTOM_RED,
+            sel_fg: Color32::WHITE,
+            hover: PHANTOM_RED_HOVER,
+            hover_border: rgb(0xFFFFFF),
+            menu_bg: rgb(0x141418),
+            menu_hl: PHANTOM_RED,
+            menu_hl_text: Color32::WHITE,
+            status_bg: rgb(0x141418),
+            error: rgb(0xFF1F33),
+            radius: 0,
+            phantom: true,
+        },
+        (Theme::Phantom, false) => Palette {
+            dark: false,
+            chrome: rgb(0xF5F5F5),
+            menu_bar: rgb(0xFFFFFF),
+            canvas_bg: rgb(0xF5F5F5),
+            panel_bg: rgb(0xFFFFFF),
+            text: rgb(0x0A0A0C),
+            subtle: rgb(0x4A4A52),
+            border: rgb(0x0A0A0C),
+            sel_bg: PHANTOM_RED,
+            sel_fg: Color32::WHITE,
+            hover: PHANTOM_RED_HOVER,
+            hover_border: rgb(0x0A0A0C),
+            menu_bg: rgb(0xFFFFFF),
+            menu_hl: PHANTOM_RED,
+            menu_hl_text: Color32::WHITE,
+            status_bg: rgb(0xFFFFFF),
+            error: PHANTOM_RED,
+            radius: 0,
+            phantom: true,
+        },
         (Theme::Luna, _) => Palette {
             dark: false,
             chrome: rgb(0xECE9D8),
@@ -65,6 +118,7 @@ pub fn palette(skin: Theme, dark: bool) -> Palette {
             status_bg: rgb(0xECE9D8),
             error: rgb(0xB00020),
             radius: 3,
+            phantom: false,
         },
         (Theme::Macos, false) => Palette {
             dark: false,
@@ -85,6 +139,7 @@ pub fn palette(skin: Theme, dark: bool) -> Palette {
             status_bg: rgb(0xF4F4F5),
             error: rgb(0xD70015),
             radius: 6,
+            phantom: false,
         },
         (Theme::Macos, true) => Palette {
             dark: true,
@@ -105,6 +160,7 @@ pub fn palette(skin: Theme, dark: bool) -> Palette {
             status_bg: rgb(0x252527),
             error: rgb(0xFF6961),
             radius: 6,
+            phantom: false,
         },
         (_, true) => Palette {
             dark: true,
@@ -125,6 +181,7 @@ pub fn palette(skin: Theme, dark: bool) -> Palette {
             status_bg: rgb(0x1F1F1F),
             error: rgb(0xFF99A4),
             radius: 0,
+            phantom: false,
         },
         (_, false) => Palette {
             dark: false,
@@ -145,6 +202,7 @@ pub fn palette(skin: Theme, dark: bool) -> Palette {
             status_bg: rgb(0xF0F0F0),
             error: rgb(0xB00020),
             radius: 0,
+            phantom: false,
         },
     }
 }
@@ -294,6 +352,29 @@ pub fn apply_visuals(ctx: &egui::Context, skin: Theme, dark: bool) {
         w.bg_stroke = Stroke::new(1.0_f32, rgb(stroke));
     };
     match (skin, p.dark) {
+        (Theme::Phantom, _) => {
+            let panel = p.panel_bg;
+            let border = Stroke::new(1.0_f32, p.border);
+            let red_edge = Stroke::new(2.0_f32, p.border);
+            wv.inactive.weak_bg_fill = panel;
+            wv.inactive.bg_fill = panel;
+            wv.inactive.bg_stroke = border;
+            wv.hovered.weak_bg_fill = PHANTOM_RED_HOVER;
+            wv.hovered.bg_fill = PHANTOM_RED_HOVER;
+            wv.hovered.bg_stroke = red_edge;
+            for w in [&mut wv.active, &mut wv.open] {
+                w.weak_bg_fill = PHANTOM_RED;
+                w.bg_fill = PHANTOM_RED;
+                w.bg_stroke = red_edge;
+            }
+            for w in [&mut wv.hovered, &mut wv.active, &mut wv.open] {
+                w.fg_stroke.color = Color32::WHITE;
+            }
+            visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+            visuals.window_stroke = Stroke::new(2.0_f32, p.border);
+            visuals.window_shadow = Shadow::NONE;
+            visuals.popup_shadow = Shadow::NONE;
+        }
         (Theme::Luna, _) => {
             set(&mut wv.inactive, 0xF4F3EE, 0x003C74);
             set(&mut wv.hovered, 0xFFF1C9, 0xE5A92A);
@@ -368,7 +449,7 @@ pub fn menu_popup_style(skin: Theme, dark: bool) -> StyleModifier {
     StyleModifier::from(move |style: &mut Style| {
         egui::containers::menu::menu_style(style);
         style.visuals.window_fill = p.menu_bg;
-        style.visuals.window_stroke = Stroke::new(1.0_f32, p.border);
+        style.visuals.window_stroke = edge(p);
         style.visuals.menu_corner_radius =
             CornerRadius::same(if skin == Theme::Macos { 7 } else { 0 });
         style.spacing.menu_margin = match skin {
@@ -417,5 +498,46 @@ mod tests {
         assert_ne!(ten.radius, mac.radius);
         assert_ne!(luna.menu_hl, ten.menu_hl);
         assert_ne!(ten.canvas_bg, mac.canvas_bg);
+    }
+
+    #[test]
+    fn phantom_palette_matches_spec() {
+        let dark = palette(Theme::Phantom, true);
+        assert!(dark.dark && dark.phantom);
+        assert_eq!(dark.chrome, rgb(0x0A0A0C));
+        assert_eq!(dark.panel_bg, rgb(0x141418));
+        assert_eq!(dark.border, rgb(0xFFFFFF));
+        assert_eq!(dark.sel_bg, rgb(0xD90416));
+        assert_eq!(dark.hover, rgb(0xFF1F33));
+        assert_eq!(dark.text, rgb(0xFFFFFF));
+        assert_eq!(dark.subtle, rgb(0xB8B8C0));
+        let light = palette(Theme::Phantom, false);
+        assert!(!light.dark);
+        assert_eq!(light.chrome, rgb(0xF5F5F5));
+        assert_eq!(light.panel_bg, rgb(0xFFFFFF));
+        assert_eq!(light.border, rgb(0x0A0A0C));
+        assert_eq!(light.sel_bg, rgb(0xD90416));
+        assert_eq!(light.text, rgb(0x0A0A0C));
+        assert_eq!(light.subtle, rgb(0x4A4A52));
+        assert_eq!(dark.radius, 0);
+        assert_eq!(light.radius, 0);
+        assert!(supports_dark(Theme::Phantom));
+    }
+
+    #[test]
+    fn phantom_visuals_are_square_with_red_selection() {
+        for dark in [true, false] {
+            let ctx = egui::Context::default();
+            apply_visuals(&ctx, Theme::Phantom, dark);
+            let v = ctx.style().visuals.clone();
+            assert_eq!(v.window_corner_radius, CornerRadius::ZERO);
+            assert_eq!(v.menu_corner_radius, CornerRadius::ZERO);
+            assert_eq!(v.widgets.inactive.corner_radius, CornerRadius::ZERO);
+            assert_eq!(v.widgets.active.corner_radius, CornerRadius::ZERO);
+            assert_eq!(v.selection.bg_fill, rgb(0xD90416));
+            assert_eq!(v.widgets.active.bg_fill, rgb(0xD90416));
+            assert_eq!(v.widgets.active.fg_stroke.color, Color32::WHITE);
+            assert_eq!(v.panel_fill, palette(Theme::Phantom, dark).chrome);
+        }
     }
 }

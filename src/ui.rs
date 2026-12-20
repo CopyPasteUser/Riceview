@@ -176,6 +176,7 @@ pub struct RiceviewApp {
     dialog: Option<Dialog>,
     toast: Option<(String, Instant)>,
     last_title: String,
+    was_focused: bool,
     actions: Vec<Action>,
     last_canvas_size: Vec2,
     icon_tex: Option<egui::TextureHandle>,
@@ -224,6 +225,7 @@ impl RiceviewApp {
             dialog: None,
             toast: None,
             last_title: String::new(),
+            was_focused: true,
             actions: Vec::new(),
             last_canvas_size: Vec2::new(800.0, 600.0),
             icon_tex: None,
@@ -255,6 +257,16 @@ impl RiceviewApp {
 
     fn t(&self, key: &'static str) -> &'static str {
         tr(self.lang, key)
+    }
+
+    /// Section title; the Phantom skin sets headings in uppercase.
+    fn heading(&self, key: &'static str) -> String {
+        let text = self.t(key);
+        if self.skin == Theme::Phantom {
+            text.to_uppercase()
+        } else {
+            text.to_owned()
+        }
     }
 
     fn sc(&self, shortcut: &str) -> String {
@@ -370,6 +382,20 @@ impl RiceviewApp {
         skin::apply_visuals(ctx, self.skin, self.dark);
     }
 
+    /// Re-detect the active rice (cheap file reads) when the skin follows the
+    /// system. Visuals are re-applied only if the resolved skin changed.
+    fn refresh_skin(&mut self, ctx: &egui::Context) {
+        if self.settings.theme != Theme::System {
+            return;
+        }
+        let next = self.settings.theme.resolve(config::detect_rice());
+        if next != self.skin {
+            self.skin = next;
+            self.apply_theme_and_dark(ctx);
+            ctx.request_repaint();
+        }
+    }
+
     fn poll_system_scheme(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.initial_scheme_rx {
             match rx.try_recv() {
@@ -394,6 +420,7 @@ impl RiceviewApp {
             }
         }
         if let Some(dark) = self._scheme_watcher.take_change() {
+            self.refresh_skin(ctx);
             self.system_dark = Some(dark);
             let next =
                 Self::compute_dark(self.skin, self.settings.appearance, self.system_dark, ctx);
@@ -767,7 +794,11 @@ impl RiceviewApp {
     }
 
     fn show_win10_top_bar(&mut self, ctx: &egui::Context, p: Palette) {
-        let bar_bg = if p.dark { p.menu_bar } else { rgb(0xF3F3F3) };
+        let bar_bg = if p.dark || p.phantom {
+            p.menu_bar
+        } else {
+            rgb(0xF3F3F3)
+        };
         let fg = p.text;
         let subtle = p.subtle;
         let (save_ok, save_why) = self.save_rotated_state();
@@ -783,7 +814,7 @@ impl RiceviewApp {
                 egui::Frame::NONE
                     .fill(bar_bg)
                     .inner_margin(Margin::symmetric(10, 4))
-                    .stroke(Stroke::new(1.0_f32, p.border)),
+                    .stroke(skin::edge(p)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
@@ -1020,7 +1051,7 @@ impl RiceviewApp {
                 egui::Frame::NONE
                     .fill(p.menu_bar)
                     .inner_margin(Margin::symmetric(4, 1))
-                    .stroke(Stroke::new(1.0_f32, p.border)),
+                    .stroke(skin::edge(p)),
             )
             .show(ctx, |ui| {
                 ui.style_mut().visuals.widgets.inactive.fg_stroke.color = p.text;
@@ -1183,7 +1214,7 @@ impl RiceviewApp {
                 egui::Frame::NONE
                     .fill(p.status_bg)
                     .inner_margin(Margin::symmetric(8, 2))
-                    .stroke(Stroke::new(1.0_f32, p.border)),
+                    .stroke(skin::edge(p)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
@@ -1448,7 +1479,7 @@ impl RiceviewApp {
                 egui::Frame::NONE
                     .fill(p.menu_bar)
                     .inner_margin(Margin::symmetric(12, 6))
-                    .stroke(Stroke::new(1.0_f32, p.border)),
+                    .stroke(skin::edge(p)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
@@ -1698,11 +1729,11 @@ impl RiceviewApp {
                 egui::Frame::NONE
                     .fill(p.panel_bg)
                     .inner_margin(Margin::symmetric(10, 10))
-                    .stroke(Stroke::new(1.0_f32, p.border)),
+                    .stroke(skin::edge(p)),
             )
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new(self.t("Thumbnails"))
+                    RichText::new(self.heading("Thumbnails"))
                         .color(p.subtle)
                         .small()
                         .strong(),
@@ -1820,10 +1851,14 @@ impl RiceviewApp {
                 egui::Frame::NONE
                     .fill(p.panel_bg)
                     .inner_margin(Margin::symmetric(14, 12))
-                    .stroke(Stroke::new(1.0_f32, p.border)),
+                    .stroke(skin::edge(p)),
             )
             .show(ctx, |ui| {
-                ui.label(RichText::new(self.t("Image info")).color(p.text).strong());
+                ui.label(
+                    RichText::new(self.heading("Image info"))
+                        .color(p.text)
+                        .strong(),
+                );
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(8.0);
@@ -2005,7 +2040,7 @@ impl RiceviewApp {
                     .frame(
                         egui::Frame::window(&ctx.style())
                             .fill(p.panel_bg)
-                            .stroke(Stroke::new(1.0_f32, p.border)),
+                            .stroke(skin::edge(p)),
                     )
                     .show(ctx, |ui| {
                         ui.horizontal(|ui| {
@@ -2071,7 +2106,7 @@ impl RiceviewApp {
                     .frame(
                         egui::Frame::window(&ctx.style())
                             .fill(p.panel_bg)
-                            .stroke(Stroke::new(1.0_f32, p.border)),
+                            .stroke(skin::edge(p)),
                     )
                     .show(ctx, |ui| {
                         ui.vertical_centered(|ui| {
@@ -2100,7 +2135,7 @@ impl RiceviewApp {
                     .frame(
                         egui::Frame::window(&ctx.style())
                             .fill(p.panel_bg)
-                            .stroke(Stroke::new(1.0_f32, p.border)),
+                            .stroke(skin::edge(p)),
                     )
                     .show(ctx, |ui| {
                         egui::Grid::new("shortcuts-grid")
@@ -2150,7 +2185,7 @@ impl RiceviewApp {
                     .frame(
                         egui::Frame::window(&ctx.style())
                             .fill(p.panel_bg)
-                            .stroke(Stroke::new(1.0_f32, p.border)),
+                            .stroke(skin::edge(p)),
                     )
                     .show(ctx, |ui| {
                         ui.label(text.as_str());
@@ -2193,6 +2228,11 @@ impl RiceviewApp {
 impl eframe::App for RiceviewApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_system_scheme(ctx);
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        if focused && !self.was_focused {
+            self.refresh_skin(ctx);
+        }
+        self.was_focused = focused;
         self.handle_dropped_files(ctx);
         self.handle_keyboard(ctx);
 
@@ -2305,6 +2345,17 @@ fn icon_btn(
                 StrokeKind::Inside,
             );
         }
+        ButtonShape::Flat if p.phantom => {
+            let (fill, stroke) = if active || pressed {
+                (skin::PHANTOM_RED, Stroke::new(2.0_f32, p.border))
+            } else if hovered {
+                (skin::PHANTOM_RED_HOVER, Stroke::new(2.0_f32, p.border))
+            } else {
+                (p.panel_bg, Stroke::new(1.0_f32, p.border))
+            };
+            painter.rect_filled(rect, CornerRadius::ZERO, fill);
+            painter.rect_stroke(rect, CornerRadius::ZERO, stroke, StrokeKind::Inside);
+        }
         ButtonShape::Flat => {
             let fill = if active {
                 p.sel_bg.gamma_multiply(0.28)
@@ -2325,6 +2376,8 @@ fn icon_btn(
         p.subtle.gamma_multiply(0.45)
     } else if active && shape == ButtonShape::Pill {
         rgb(0x2D6FE4)
+    } else if p.phantom && (active || hovered || pressed) {
+        Color32::WHITE
     } else {
         p.text
     };
@@ -2356,6 +2409,7 @@ fn icon_menu_button(
         match shape {
             ButtonShape::Round => Theme::Luna,
             ButtonShape::Pill => Theme::Macos,
+            ButtonShape::Flat if p.phantom => Theme::Phantom,
             ButtonShape::Flat => Theme::Windows10,
         },
         p.dark,
