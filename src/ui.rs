@@ -177,6 +177,7 @@ pub struct RiceviewApp {
     actions: Vec<Action>,
     last_canvas_size: Vec2,
     icon_tex: Option<egui::TextureHandle>,
+    bench_started: Option<Instant>,
 }
 
 /// The 128 px app icon, for the window/taskbar and the About box.
@@ -223,11 +224,16 @@ impl RiceviewApp {
             actions: Vec::new(),
             last_canvas_size: Vec2::new(800.0, 600.0),
             icon_tex,
+            bench_started: None,
         };
         if let Some(path) = file {
             app.open_path(ctx, path, true);
         }
         app
+    }
+
+    pub fn enable_first_frame_bench(&mut self, started_at: Instant) {
+        self.bench_started = Some(started_at);
     }
 
     fn compute_dark(
@@ -1390,13 +1396,24 @@ impl RiceviewApp {
         let has_img = self.image.is_some();
         let title_text = self.short_filename();
         let subtitle = match &self.image {
-            Some(img) => format!(
-                "{} × {}  •  {}%  {}",
-                img.width,
-                img.height,
-                self.current_zoom_pct(),
-                self.folder_position_text()
-            ),
+            Some(img) => {
+                let pos = self.folder_position_text();
+                if pos.is_empty() {
+                    format!(
+                        "{} × {}  •  {}%",
+                        img.width,
+                        img.height,
+                        self.current_zoom_pct()
+                    )
+                } else {
+                    format!(
+                        "{} × {}  •  {}%  •  {pos}",
+                        img.width,
+                        img.height,
+                        self.current_zoom_pct()
+                    )
+                }
+            }
             None => String::new(),
         };
 
@@ -1787,7 +1804,7 @@ impl RiceviewApp {
                 ui.add_space(8.0);
                 if let Some(img) = &self.image {
                     let name = img.path.file_name().and_then(|n| n.to_str()).unwrap_or("—");
-                    let size = image_io::format_file_size(img.file_size);
+                    let size = image_io::format_file_size(img.file_size, self.lang == Lang::De);
                     let dims = format!("{} × {} px", img.width, img.height);
                     let zoom = format!("{}%", self.current_zoom_pct());
                     let rot = format!("{}°", self.view.rotation.degrees());
@@ -2175,6 +2192,10 @@ impl eframe::App for RiceviewApp {
         }
         self.show_canvas(ctx, p);
         self.show_dialogs(ctx, p);
+        if let Some(started) = self.bench_started.take() {
+            eprintln!("first_frame_ms={}", started.elapsed().as_millis());
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
     }
 }
 

@@ -511,17 +511,18 @@ pub fn save_rotated(path: &Path, rot: Rotation) -> Result<(), SaveError> {
     Ok(())
 }
 
-/// Human-readable file size (e.g. "420 B", "12.4 KB", "2.1 MB").
-pub fn format_file_size(bytes: u64) -> String {
+/// Human-readable file size (e.g. "420 B", "12.4 KB" / "12,4 KB", "2.10 MB" / "2,10 MB").
+pub fn format_file_size(bytes: u64, german: bool) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = 1024.0 * 1024.0;
-    if bytes < 1024 {
+    let fmt = if bytes < 1024 {
         format!("{bytes} B")
     } else if bytes < 1024 * 1024 {
         format!("{:.1} KB", bytes as f64 / KB)
     } else {
         format!("{:.2} MB", bytes as f64 / MB)
-    }
+    };
+    if german { fmt.replace('.', ",") } else { fmt }
 }
 
 #[cfg(test)]
@@ -672,5 +673,13 @@ mod tests {
             Some("RiceCam Model 1")
         );
         assert_eq!(format_camera(None, None), None);
+    }
+
+    #[test]
+    fn file_size_formatting_respects_locale() {
+        assert_eq!(format_file_size(420, false), "420 B");
+        assert_eq!(format_file_size(81_305, false), "79.4 KB");
+        assert_eq!(format_file_size(81_305, true), "79,4 KB");
+        assert_eq!(format_file_size(1_310_720, true), "1,25 MB");
     }
 }

@@ -18,6 +18,8 @@ RICEBOWL
 ";
 
 fn main() -> ExitCode {
+    let started_at = std::time::Instant::now();
+    let bench = env::var_os("RICEVIEW_BENCH_FIRST_FRAME").is_some_and(|v| v == "1");
     let mut file = None;
     for arg in env::args().skip(1) {
         match arg.as_str() {
@@ -57,7 +59,13 @@ fn main() -> ExitCode {
     let result = eframe::run_native(
         "RiceView",
         options,
-        Box::new(move |cc| Ok(Box::new(RiceviewApp::new(&cc.egui_ctx, settings, file)))),
+        Box::new(move |cc| {
+            let mut app = RiceviewApp::new(&cc.egui_ctx, settings, file);
+            if bench {
+                app.enable_first_frame_bench(started_at);
+            }
+            Ok(Box::new(app))
+        }),
     );
     match result {
         Ok(()) => ExitCode::SUCCESS,
