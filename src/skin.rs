@@ -158,6 +158,14 @@ pub fn ui_text_size(skin: Theme) -> f32 {
     }
 }
 
+/// Resolve system fonts off the UI thread so the first frame paints immediately.
+pub fn load_fonts_async(ctx: egui::Context, skin: Theme) {
+    std::thread::spawn(move || {
+        load_fonts(&ctx, skin);
+        ctx.request_repaint();
+    });
+}
+
 pub fn load_fonts(ctx: &egui::Context, skin: Theme) {
     let mut fonts = FontDefinitions::default();
     let pattern = match skin {

@@ -22,6 +22,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -158,6 +159,7 @@ pub struct RiceviewApp {
     pub skin: Theme,
     pub dark: bool,
     system_dark: Option<bool>,
+    initial_scheme_rx: Option<mpsc::Receiver<Option<bool>>>,
     _scheme_watcher: system_scheme::Watcher,
 
     image: Option<LoadedImage>,
@@ -190,24 +192,25 @@ impl RiceviewApp {
         let lang = Lang::resolve(settings.language);
         let skin = settings.theme.resolve(config::detect_rice());
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        skin::load_fonts(ctx, skin);
-        let system_dark = system_scheme::current();
+        skin::load_fonts_async(ctx.clone(), skin);
+        let system_dark = config::env_prefers_dark(|k| std::env::var(k).ok());
+        let (scheme_tx, initial_scheme_rx) = mpsc::channel();
+        let scheme_ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let detected = system_scheme::current();
+            let _ = scheme_tx.send(detected);
+            scheme_ctx.request_repaint();
+        });
         let dark = Self::compute_dark(skin, settings.appearance, system_dark, ctx);
         skin::apply_visuals(ctx, skin, dark);
         let slideshow = Slideshow::new(settings.slideshow_secs);
-        let icon_tex = app_icon().map(|icon| {
-            let image = egui::ColorImage::from_rgba_unmultiplied(
-                [icon.width as usize, icon.height as usize],
-                &icon.rgba,
-            );
-            ctx.load_texture("riceview-icon", image, egui::TextureOptions::LINEAR)
-        });
         let mut app = Self {
             settings,
             lang,
             skin,
             dark,
             system_dark,
+            initial_scheme_rx: Some(initial_scheme_rx),
             _scheme_watcher: system_scheme::Watcher::start(ctx.clone()),
             image: None,
             texture: None,
@@ -223,7 +226,7 @@ impl RiceviewApp {
             last_title: String::new(),
             actions: Vec::new(),
             last_canvas_size: Vec2::new(800.0, 600.0),
-            icon_tex,
+            icon_tex: None,
             bench_started: None,
         };
         if let Some(path) = file {
@@ -363,11 +366,33 @@ impl RiceviewApp {
 
     fn apply_theme_and_dark(&mut self, ctx: &egui::Context) {
         self.dark = Self::compute_dark(self.skin, self.settings.appearance, self.system_dark, ctx);
-        skin::load_fonts(ctx, self.skin);
+        skin::load_fonts_async(ctx.clone(), self.skin);
         skin::apply_visuals(ctx, self.skin, self.dark);
     }
 
     fn poll_system_scheme(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.initial_scheme_rx {
+            match rx.try_recv() {
+                Ok(detected) => {
+                    self.initial_scheme_rx = None;
+                    if let Some(dark) = detected {
+                        self.system_dark = Some(dark);
+                        let next = Self::compute_dark(
+                            self.skin,
+                            self.settings.appearance,
+                            self.system_dark,
+                            ctx,
+                        );
+                        if next != self.dark {
+                            self.dark = next;
+                            skin::apply_visuals(ctx, self.skin, self.dark);
+                        }
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => self.initial_scheme_rx = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
         if let Some(dark) = self._scheme_watcher.take_change() {
             self.system_dark = Some(dark);
             let next =
@@ -2030,6 +2055,15 @@ impl RiceviewApp {
                     });
             }
             Dialog::About => {
+                if self.icon_tex.is_none() {
+                    self.icon_tex = app_icon().map(|icon| {
+                        let image = egui::ColorImage::from_rgba_unmultiplied(
+                            [icon.width as usize, icon.height as usize],
+                            &icon.rgba,
+                        );
+                        ctx.load_texture("riceview-icon", image, egui::TextureOptions::LINEAR)
+                    });
+                }
                 egui::Window::new(self.t("About RiceView"))
                     .collapsible(false)
                     .resizable(false)
