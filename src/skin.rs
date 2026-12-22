@@ -264,6 +264,9 @@ pub fn load_fonts(ctx: &egui::Context, skin: Theme) {
             family.insert(0, "skin-mono".into());
         }
     }
+    if skin == Theme::Phantom {
+        crate::phantom::add_font(&mut fonts);
+    }
     ctx.set_fonts(fonts);
 }
 
@@ -372,7 +375,12 @@ pub fn apply_visuals(ctx: &egui::Context, skin: Theme, dark: bool) {
             }
             visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
             visuals.window_stroke = Stroke::new(2.0_f32, p.border);
-            visuals.window_shadow = Shadow::NONE;
+            visuals.window_shadow = Shadow {
+                offset: [6, 6],
+                blur: 0,
+                spread: 0,
+                color: p.sel_bg,
+            };
             visuals.popup_shadow = Shadow::NONE;
         }
         (Theme::Luna, _) => {

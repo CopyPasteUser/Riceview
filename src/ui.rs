@@ -10,6 +10,7 @@ use crate::{
     },
     i18n::{Lang, shortcut_label, tr},
     image_io::{self, ImageFormatKind, LoadedImage, Rotation},
+    phantom::{self, Tone},
     skin::{self, Palette, rgb},
     system_scheme,
     viewer::{Slideshow, ViewState, ZOOM_STEP, ZoomMode},
@@ -794,11 +795,7 @@ impl RiceviewApp {
     }
 
     fn show_win10_top_bar(&mut self, ctx: &egui::Context, p: Palette) {
-        let bar_bg = if p.dark || p.phantom {
-            p.menu_bar
-        } else {
-            rgb(0xF3F3F3)
-        };
+        let bar_bg = if p.dark { p.menu_bar } else { rgb(0xF3F3F3) };
         let fg = p.text;
         let subtle = p.subtle;
         let (save_ok, save_why) = self.save_rotated_state();
@@ -1863,24 +1860,7 @@ impl RiceviewApp {
                 ui.separator();
                 ui.add_space(8.0);
                 if let Some(img) = &self.image {
-                    let name = img.path.file_name().and_then(|n| n.to_str()).unwrap_or("—");
-                    let size = image_io::format_file_size(img.file_size, self.lang == Lang::De);
-                    let dims = format!("{} × {} px", img.width, img.height);
-                    let zoom = format!("{}%", self.current_zoom_pct());
-                    let rot = format!("{}°", self.view.rotation.degrees());
-                    let date = img.exif.date_taken.as_deref().unwrap_or("—");
-                    let cam = img.exif.camera.as_deref().unwrap_or("—");
-
-                    for (k, v) in [
-                        (self.t("File name"), name),
-                        (self.t("Format"), img.format.label()),
-                        (self.t("Dimensions"), dims.as_str()),
-                        (self.t("File size"), size.as_str()),
-                        (self.t("Zoom"), zoom.as_str()),
-                        (self.t("Rotation"), rot.as_str()),
-                        (self.t("Date taken"), date),
-                        (self.t("Camera"), cam),
-                    ] {
+                    for (k, v) in self.info_rows(img) {
                         ui.label(RichText::new(k).color(p.subtle).small());
                         ui.label(RichText::new(v).color(p.text));
                         ui.add_space(6.0);
@@ -1891,12 +1871,40 @@ impl RiceviewApp {
             });
     }
 
+    fn info_rows(&self, img: &LoadedImage) -> [(&'static str, String); 8] {
+        let name = img.path.file_name().and_then(|n| n.to_str()).unwrap_or("—");
+        let size = image_io::format_file_size(img.file_size, self.lang == Lang::De);
+        [
+            (self.t("File name"), name.to_owned()),
+            (self.t("Format"), img.format.label().to_owned()),
+            (
+                self.t("Dimensions"),
+                format!("{} × {} px", img.width, img.height),
+            ),
+            (self.t("File size"), size),
+            (self.t("Zoom"), format!("{}%", self.current_zoom_pct())),
+            (
+                self.t("Rotation"),
+                format!("{}°", self.view.rotation.degrees()),
+            ),
+            (
+                self.t("Date taken"),
+                img.exif.date_taken.as_deref().unwrap_or("—").to_owned(),
+            ),
+            (
+                self.t("Camera"),
+                img.exif.camera.as_deref().unwrap_or("—").to_owned(),
+            ),
+        ]
+    }
+
     fn show_canvas(&mut self, ctx: &egui::Context, p: Palette) {
         let canvas_bg = if self.fullscreen {
             rgb(0x101010)
         } else {
             p.canvas_bg
         };
+        let noir = self.skin == Theme::Phantom && !self.fullscreen;
         let frame = egui::Frame::NONE.fill(canvas_bg).stroke(
             if self.skin == Theme::Luna && !self.fullscreen {
                 Stroke::new(1.0_f32, p.border)
@@ -1907,8 +1915,18 @@ impl RiceviewApp {
 
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
             let rect = ui.available_rect_before_wrap();
-            self.last_canvas_size = rect.size();
+            // Phantom keeps room for the photo's edge and the arrow plates.
+            let area = if noir {
+                let side = if self.can_nav() { 64.0 } else { 20.0 };
+                rect.shrink2(Vec2::new(side, 20.0))
+            } else {
+                rect
+            };
+            self.last_canvas_size = area.size();
             let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+            if noir {
+                phantom::backdrop(ui.painter(), rect, p.dark);
+            }
 
             if self.image.is_some() {
                 let (iw, ih) = self.rotated_dims();
@@ -1931,10 +1949,10 @@ impl RiceviewApp {
                         1.0 / ZOOM_STEP
                     };
                     self.view
-                        .zoom_by(factor, iw, ih, rect.width(), rect.height(), pointer_offset);
+                        .zoom_by(factor, iw, ih, area.width(), area.height(), pointer_offset);
                 } else if (pinch - 1.0).abs() > 0.005 {
                     self.view
-                        .zoom_by(pinch, iw, ih, rect.width(), rect.height(), pointer_offset);
+                        .zoom_by(pinch, iw, ih, area.width(), area.height(), pointer_offset);
                 }
                 if resp.dragged() {
                     let d = resp.drag_delta();
@@ -1950,11 +1968,14 @@ impl RiceviewApp {
 
                 let scale = self
                     .view
-                    .effective_scale(iw, ih, rect.width(), rect.height());
+                    .effective_scale(iw, ih, area.width(), area.height());
                 let draw_size = Vec2::new(iw * scale, ih * scale);
                 let center = rect.center() + Vec2::new(self.view.pan[0], self.view.pan[1]);
                 let img_rect = Rect::from_center_size(center, draw_size);
                 if let Some(tex) = &self.texture {
+                    if noir && !self.slideshow.active && rect.contains_rect(img_rect.expand(10.0)) {
+                        photo_edge(ui.painter(), img_rect);
+                    }
                     ui.painter().with_clip_rect(rect).image(
                         tex.id(),
                         img_rect,
@@ -1980,6 +2001,20 @@ impl RiceviewApp {
                         self.actions.push(Action::Next);
                     }
                 }
+                if noir && self.can_nav() {
+                    let y = rect.center().y;
+                    for (x, left, key, action) in [
+                        (rect.left() + 34.0, true, "Previous image", Action::Prev),
+                        (rect.right() - 34.0, false, "Next image", Action::Next),
+                    ] {
+                        let at = Rect::from_center_size(Pos2::new(x, y), Vec2::new(40.0, 92.0));
+                        if arrow_plate(ui, at, left, self.t(key)).clicked() {
+                            self.actions.push(action);
+                        }
+                    }
+                }
+            } else if noir {
+                self.show_phantom_empty(ui, rect, p);
             } else {
                 let painter = ui.painter();
                 painter.text(
@@ -2006,11 +2041,15 @@ impl RiceviewApp {
                         Pos2::new(rect.center().x, rect.bottom() - 28.0),
                         Vec2::new(pill_w, 30.0),
                     );
-                    ui.painter().rect_filled(
-                        pill,
-                        CornerRadius::same(6),
-                        Color32::from_black_alpha(190),
-                    );
+                    if noir {
+                        phantom::card(ui.painter(), pill.expand(4.0), phantom::INK, phantom::PAPER);
+                    } else {
+                        ui.painter().rect_filled(
+                            pill,
+                            CornerRadius::same(6),
+                            Color32::from_black_alpha(190),
+                        );
+                    }
                     ui.painter().text(
                         pill.center(),
                         Align2::CENTER_CENTER,
@@ -2032,7 +2071,7 @@ impl RiceviewApp {
         let mut keep = true;
         match &mut dialog {
             Dialog::Open(fd) => {
-                egui::Window::new(self.t("Open image"))
+                egui::Window::new(self.heading("Open image"))
                     .collapsible(false)
                     .resizable(true)
                     .default_size([520.0, 380.0])
@@ -2083,7 +2122,14 @@ impl RiceviewApp {
                             });
                         ui.separator();
                         ui.horizontal(|ui| {
-                            if ui.button(self.t("Cancel")).clicked() {
+                            if phantom::dialog_button(
+                                ui,
+                                self.skin == Theme::Phantom,
+                                self.t("Cancel"),
+                                false,
+                            )
+                            .clicked()
+                            {
                                 keep = false;
                             }
                         });
@@ -2099,7 +2145,7 @@ impl RiceviewApp {
                         ctx.load_texture("riceview-icon", image, egui::TextureOptions::LINEAR)
                     });
                 }
-                egui::Window::new(self.t("About RiceView"))
+                egui::Window::new(self.heading("About RiceView"))
                     .collapsible(false)
                     .resizable(false)
                     .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -2116,19 +2162,27 @@ impl RiceviewApp {
                             ui.add_space(6.0);
                             ui.label(
                                 RichText::new(format!("RiceView {}", env!("CARGO_PKG_VERSION")))
+                                    .color(p.text)
                                     .strong()
                                     .size(16.0),
                             );
                             ui.label(self.t("A small riceable image viewer for RiceBowl."));
                             ui.add_space(10.0);
-                            if ui.button(self.t("OK")).clicked() {
+                            if phantom::dialog_button(
+                                ui,
+                                self.skin == Theme::Phantom,
+                                self.t("OK"),
+                                true,
+                            )
+                            .clicked()
+                            {
                                 keep = false;
                             }
                         });
                     });
             }
             Dialog::Shortcuts => {
-                egui::Window::new(self.t("Keyboard shortcuts"))
+                egui::Window::new(self.heading("Keyboard shortcuts"))
                     .collapsible(false)
                     .resizable(false)
                     .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -2160,25 +2214,43 @@ impl RiceviewApp {
                                     ("Esc", "Exit fullscreen / stop slideshow"),
                                     ("Ctrl+Q", "Quit"),
                                 ] {
-                                    ui.label(RichText::new(self.sc(k)).monospace().strong());
+                                    ui.label(
+                                        RichText::new(self.sc(k))
+                                            .monospace()
+                                            .color(p.text)
+                                            .strong(),
+                                    );
                                     ui.label(self.t(desc));
                                     ui.end_row();
                                 }
-                                ui.label(RichText::new(self.t("Mouse wheel / pinch")).strong());
+                                ui.label(
+                                    RichText::new(self.t("Mouse wheel / pinch"))
+                                        .color(p.text)
+                                        .strong(),
+                                );
                                 ui.label(self.t("Zoom at cursor"));
                                 ui.end_row();
-                                ui.label(RichText::new(self.t("Double-click")).strong());
+                                ui.label(
+                                    RichText::new(self.t("Double-click")).color(p.text).strong(),
+                                );
                                 ui.label(self.t("Toggle fit / 100%"));
                                 ui.end_row();
                             });
                         ui.add_space(10.0);
-                        if ui.button(self.t("Close")).clicked() {
+                        if phantom::dialog_button(
+                            ui,
+                            self.skin == Theme::Phantom,
+                            self.t("Close"),
+                            false,
+                        )
+                        .clicked()
+                        {
                             keep = false;
                         }
                     });
             }
             Dialog::Message { title, text } => {
-                egui::Window::new(self.t(title))
+                egui::Window::new(self.heading(title))
                     .collapsible(false)
                     .resizable(false)
                     .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -2190,7 +2262,14 @@ impl RiceviewApp {
                     .show(ctx, |ui| {
                         ui.label(text.as_str());
                         ui.add_space(10.0);
-                        if ui.button(self.t("OK")).clicked() {
+                        if phantom::dialog_button(
+                            ui,
+                            self.skin == Theme::Phantom,
+                            self.t("OK"),
+                            true,
+                        )
+                        .clicked()
+                        {
                             keep = false;
                         }
                     });
@@ -2199,6 +2278,310 @@ impl RiceviewApp {
         if keep {
             self.dialog = Some(dialog);
         }
+    }
+
+    /// Caption, toolbar band and info column of the Phantom surface.
+    fn show_phantom_chrome(&mut self, ctx: &egui::Context, p: Palette) {
+        let name = self.image.as_ref().and_then(|i| i.path.file_name());
+        let name = name.map(|n| n.to_string_lossy().into_owned());
+        phantom::caption(
+            ctx,
+            "RiceView",
+            name.as_deref().unwrap_or(""),
+            self.lang == Lang::De,
+        );
+        self.show_phantom_toolbar(ctx, p);
+        if self.settings.show_info {
+            self.show_phantom_info(ctx);
+        }
+    }
+
+    fn phantom_tools(&self) -> Vec<Tool> {
+        let has_img = self.image.is_some();
+        let can_nav = self.can_nav();
+        let (save_ok, save_why) = self.save_rotated_state();
+        let tool = |icon, key: &'static str, shortcut: &str, action, rank| Tool {
+            icon,
+            name: self.t(key),
+            tip: format!("{} ({})", self.t(key), self.sc(shortcut)),
+            action,
+            enabled: has_img,
+            active: false,
+            gap: false,
+            rank,
+        };
+        let actual = matches!(self.view.zoom, ZoomMode::Manual(s) if (s - 1.0).abs() < 0.01);
+        let mut slide = tool(
+            Icon::Play,
+            "Start slideshow",
+            "F5",
+            Action::ToggleSlideshow,
+            4,
+        );
+        if self.slideshow.active {
+            (slide.icon, slide.name, slide.rank) = (Icon::Stop, self.t("Stop slideshow"), 1);
+            slide.tip = slide.name.to_owned();
+        }
+        if !can_nav {
+            slide.tip = self.t("Only one image in folder").to_owned();
+        }
+        (slide.enabled, slide.active, slide.gap) = (can_nav, self.slideshow.active, true);
+        let mut save = tool(Icon::Save, "Save rotated", "Ctrl+S", Action::SaveRotated, 2);
+        save.enabled = save_ok;
+        if let Some(reason) = save_why {
+            save.tip = self.t(reason).to_owned();
+        }
+        let mut list = vec![
+            tool(Icon::ZoomOut, "Zoom out", "-", Action::ZoomOut, 0),
+            tool(Icon::ZoomIn, "Zoom in", "+", Action::ZoomIn, 0),
+            Tool {
+                active: has_img && self.view.zoom == ZoomMode::Fit,
+                ..tool(Icon::Fit, "Fit to window", "0", Action::Fit, 1)
+            },
+            Tool {
+                active: actual,
+                ..tool(Icon::Actual, "Actual size (100%)", "1", Action::Actual, 5)
+            },
+            Tool {
+                gap: true,
+                ..tool(Icon::RotateLeft, "Rotate left", "L", Action::RotateLeft, 3)
+            },
+            tool(
+                Icon::RotateRight,
+                "Rotate right",
+                "R",
+                Action::RotateRight,
+                2,
+            ),
+            tool(
+                Icon::Rotate180,
+                "Rotate 180°",
+                "Ctrl+Shift+U",
+                Action::Rotate180,
+                7,
+            ),
+            slide,
+            Tool {
+                enabled: true,
+                active: self.fullscreen,
+                ..tool(
+                    Icon::Fullscreen,
+                    "Fullscreen",
+                    "F11",
+                    Action::ToggleFullscreen,
+                    3,
+                )
+            },
+            Tool {
+                enabled: true,
+                active: self.settings.show_info,
+                ..tool(Icon::Info, "Info", "I", Action::ToggleInfo, 2)
+            },
+            Tool {
+                enabled: true,
+                gap: true,
+                ..tool(Icon::Open, "Open", "Ctrl+O", Action::OpenDialog, 0)
+            },
+            save,
+        ];
+        for t in &mut list {
+            // "Fit" and "1:1" have nothing to show without a picture.
+            t.active &= t.enabled;
+        }
+        list
+    }
+
+    fn show_phantom_toolbar(&mut self, ctx: &egui::Context, p: Palette) {
+        let tools = self.phantom_tools();
+        let position = self.folder_position_text();
+        let zoom = self
+            .image
+            .as_ref()
+            .map(|_| format!("{}%", self.current_zoom_pct()));
+        egui::TopBottomPanel::bottom("phantom-toolbar")
+            .exact_height(54.0)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::NONE
+                    .fill(phantom::INK)
+                    .inner_margin(Margin::symmetric(14, 0)),
+            )
+            .show(ctx, |ui| {
+                let band = ui.max_rect().expand2(Vec2::new(14.0, 0.0));
+                ui.painter().hline(
+                    band.x_range(),
+                    band.top() + 1.5,
+                    Stroke::new(3.0_f32, phantom::RED),
+                );
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let full = ui.available_width();
+                    let mut left = 0.0;
+                    if !position.is_empty() {
+                        let (rect, _) =
+                            ui.allocate_exact_size(Vec2::new(64.0, 30.0), Sense::hover());
+                        phantom::tag(
+                            ui.painter(),
+                            rect.left_center(),
+                            &position,
+                            13.0,
+                            phantom::PAPER,
+                            phantom::INK,
+                        );
+                        left = 64.0;
+                    }
+                    let widths: Vec<(f32, u8)> =
+                        tools.iter().map(|t| (t.width(), t.rank)).collect();
+                    // "More" is always there; the percentage goes first.
+                    let room = full - left - TOOL_W;
+                    let wanted: f32 = widths.iter().map(|w| w.0).sum();
+                    let percent = zoom.as_ref().filter(|_| wanted + PERCENT_W <= room);
+                    let percent_w = percent.map_or(0.0, |_| PERCENT_W);
+                    let shown = fitting(&widths, room - percent_w);
+                    let used: f32 = widths
+                        .iter()
+                        .zip(&shown)
+                        .filter(|(_, on)| **on)
+                        .map(|(w, _)| w.0)
+                        .sum();
+                    ui.add_space((room - percent_w - used).max(0.0));
+                    for (tool, _) in tools.iter().zip(&shown).filter(|(_, on)| **on) {
+                        if tool.gap {
+                            ui.add_space(TOOL_GAP);
+                        }
+                        if phantom_tool(ui, tool.icon, tool.enabled, tool.active, tool.name)
+                            .on_hover_text(&tool.tip)
+                            .on_disabled_hover_text(&tool.tip)
+                            .clicked()
+                        {
+                            self.actions.push(tool.action.clone());
+                        }
+                        if tool.icon == Icon::ZoomOut
+                            && let Some(text) = percent
+                        {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::new(PERCENT_W, 30.0), Sense::hover());
+                            ui.painter().text(
+                                rect.center(),
+                                Align2::CENTER_CENTER,
+                                text,
+                                FontId::monospace(11.5),
+                                phantom::PAPER,
+                            );
+                        }
+                    }
+                    let more = phantom_tool(ui, Icon::More, true, false, self.t("More"))
+                        .on_hover_text(self.t("More"));
+                    let style = skin::menu_popup_style(Theme::Phantom, p.dark);
+                    egui::Popup::menu(&more)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .show(|ui| {
+                            style.apply(ui.style_mut());
+                            let mut any = false;
+                            for (tool, _) in tools.iter().zip(&shown).filter(|(_, on)| !**on) {
+                                any = true;
+                                let entry =
+                                    ui.add_enabled(tool.enabled, egui::Button::new(tool.name));
+                                if entry.on_disabled_hover_text(&tool.tip).clicked() {
+                                    self.actions.push(tool.action.clone());
+                                    ui.close();
+                                }
+                            }
+                            if any {
+                                ui.separator();
+                            }
+                            self.settings_menu_contents(ui);
+                        });
+                });
+            });
+    }
+
+    fn show_phantom_info(&self, ctx: &egui::Context) {
+        egui::SidePanel::right("phantom-info")
+            .exact_width(232.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::NONE
+                    .fill(phantom::INK)
+                    .inner_margin(Margin::symmetric(14, 10)),
+            )
+            .show(ctx, |ui| {
+                let (head, _) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
+                phantom::tag(
+                    ui.painter(),
+                    head.left_center(),
+                    self.t("Image info"),
+                    14.0,
+                    phantom::RED,
+                    phantom::PAPER,
+                );
+                ui.add_space(10.0);
+                let Some(img) = &self.image else {
+                    ui.label(RichText::new(self.t("No image open")).color(phantom::MUTED));
+                    return;
+                };
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    for (k, v) in self.info_rows(img) {
+                        ui.label(RichText::new(k).color(phantom::MUTED).small());
+                        ui.label(RichText::new(v).color(phantom::PAPER));
+                        ui.add_space(5.0);
+                    }
+                });
+            });
+    }
+
+    fn show_phantom_empty(&mut self, ui: &mut egui::Ui, rect: Rect, p: Palette) {
+        let size = Vec2::new(400.0_f32.min(rect.width() - 28.0), 196.0);
+        let card = Rect::from_center_size(rect.center(), size);
+        let line = if p.dark { phantom::PAPER } else { phantom::INK };
+        phantom::card(ui.painter(), card, p.panel_bg, line);
+        let mid = card.center().x - 2.5;
+        let inner = card.width() - 32.0;
+        let painter = ui.painter();
+        let star = Pos2::new(mid, card.top() + 36.0);
+        phantom::star(
+            painter,
+            star,
+            22.0,
+            phantom::RED,
+            Stroke::new(2.0_f32, line),
+        );
+        let head = self.heading("No image open");
+        phantom::text(
+            painter,
+            Pos2::new(mid, card.top() + 76.0),
+            Align2::CENTER_CENTER,
+            &head,
+            phantom::fitted(ui.ctx(), &head, 24.0, inner),
+            p.text,
+            inner,
+        );
+        let hint = painter.layout(
+            self.t("Drop an image file or click Open.").to_owned(),
+            FontId::proportional(13.0),
+            p.subtle,
+            inner,
+        );
+        let at = Pos2::new(mid - hint.size().x / 2.0, card.top() + 96.0);
+        painter.galley(at, hint, p.subtle);
+        let slot =
+            Rect::from_center_size(Pos2::new(mid, card.bottom() - 32.0), Vec2::new(inner, 30.0));
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(slot)
+                .layout(egui::Layout::top_down(Align::Center)),
+            |ui| {
+                let open = self.t("Open");
+                if phantom::button(ui, open, open, Tone::Main, true)
+                    .on_hover_text(format!("{open} ({})", self.sc("Ctrl+O")))
+                    .clicked()
+                {
+                    self.actions.push(Action::OpenDialog);
+                }
+            },
+        );
     }
 
     fn current_zoom_pct(&self) -> u32 {
@@ -2226,6 +2609,10 @@ impl RiceviewApp {
 }
 
 impl eframe::App for RiceviewApp {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        phantom::fix_input(ctx, raw);
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_system_scheme(ctx);
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
@@ -2248,8 +2635,12 @@ impl eframe::App for RiceviewApp {
         self.handle_actions(ctx);
         self.update_title(ctx);
 
+        let noir = self.skin == Theme::Phantom;
+        phantom::sync_frame(ctx, noir);
         let p = skin::palette(self.skin, self.dark);
-        if !self.fullscreen {
+        if !self.fullscreen && noir {
+            self.show_phantom_chrome(ctx, p);
+        } else if !self.fullscreen {
             match self.skin {
                 Theme::Luna => self.show_luna_chrome(ctx, p),
                 Theme::Macos => {
@@ -2266,11 +2657,114 @@ impl eframe::App for RiceviewApp {
         }
         self.show_canvas(ctx, p);
         self.show_dialogs(ctx, p);
+        if noir && !self.fullscreen {
+            phantom::edges(ctx);
+        }
         if let Some(started) = self.bench_started.take() {
             eprintln!("first_frame_ms={}", started.elapsed().as_millis());
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
+}
+
+const TOOL_W: f32 = 34.0;
+const TOOL_GAP: f32 = 8.0;
+const PERCENT_W: f32 = 44.0;
+
+/// One toolbar entry of the Phantom surface; `rank` 0 is never moved to More.
+struct Tool {
+    icon: Icon,
+    name: &'static str,
+    tip: String,
+    action: Action,
+    enabled: bool,
+    active: bool,
+    gap: bool,
+    rank: u8,
+}
+
+impl Tool {
+    fn width(&self) -> f32 {
+        TOOL_W + if self.gap { TOOL_GAP } else { 0.0 }
+    }
+}
+
+/// Which `(width, rank)` entries stay visible: the highest ranks leave first.
+fn fitting(items: &[(f32, u8)], room: f32) -> Vec<bool> {
+    let mut shown = vec![true; items.len()];
+    let mut used: f32 = items.iter().map(|i| i.0).sum();
+    while used > room {
+        let next = (0..items.len())
+            .filter(|&i| shown[i] && items[i].1 > 0)
+            .max_by_key(|&i| items[i].1);
+        let Some(i) = next else { break };
+        shown[i] = false;
+        used -= items[i].0;
+    }
+    shown
+}
+
+fn phantom_tool(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    enabled: bool,
+    active: bool,
+    name: &str,
+) -> egui::Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(TOOL_W, 32.0), sense);
+    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, name.to_owned()));
+    let tone = if active { Tone::Main } else { Tone::Dark };
+    let plate = Rect::from_min_max(rect.min, rect.max - Vec2::new(1.0, 0.0));
+    let (body, ink) = phantom::plate(ui.painter(), plate, &resp, tone, enabled);
+    let glyph = Rect::from_center_size(body.center(), Vec2::splat(17.0));
+    paint_icon(ui.painter(), glyph, icon, Stroke::new(2.0_f32, ink), ink);
+    resp
+}
+
+/// Tall slanted previous/next plate with a bold chevron.
+fn arrow_plate(ui: &mut egui::Ui, rect: Rect, left: bool, label: &str) -> egui::Response {
+    let resp = ui.allocate_rect(rect, Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label.to_owned()));
+    let (body, ink) = phantom::plate(ui.painter(), rect, &resp, Tone::Dark, true);
+    let (c, d) = (body.center(), if left { -1.0 } else { 1.0 });
+    let chevron = [
+        (-5.0, -15.0),
+        (7.0, 0.0),
+        (-5.0, 15.0),
+        (-9.0, 9.0),
+        (-2.0, 0.0),
+        (-9.0, -9.0),
+    ]
+    .map(|(x, y)| c + Vec2::new(x * d, y));
+    // Two convex halves of one solid chevron.
+    for half in [[0, 1, 4, 5], [1, 2, 3, 4]] {
+        let points = half.map(|i| chevron[i]).to_vec();
+        phantom::quad(ui.painter(), points, ink, Stroke::NONE);
+    }
+    resp.on_hover_text(label)
+}
+
+/// White print border and crimson offset shadow, painted only outside `image`.
+fn photo_edge(painter: &egui::Painter, image: Rect) {
+    let border = image.expand(4.0);
+    let shadow = border.translate(Vec2::splat(6.0));
+    for strip in [
+        Rect::from_min_max(Pos2::new(border.right(), shadow.top()), shadow.max),
+        Rect::from_min_max(Pos2::new(shadow.left(), border.bottom()), shadow.max),
+    ] {
+        painter.rect_filled(strip, 0.0, phantom::RED);
+    }
+    painter.rect_stroke(
+        image,
+        0.0,
+        Stroke::new(4.0_f32, phantom::PAPER),
+        StrokeKind::Outside,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2345,17 +2839,6 @@ fn icon_btn(
                 StrokeKind::Inside,
             );
         }
-        ButtonShape::Flat if p.phantom => {
-            let (fill, stroke) = if active || pressed {
-                (skin::PHANTOM_RED, Stroke::new(2.0_f32, p.border))
-            } else if hovered {
-                (skin::PHANTOM_RED_HOVER, Stroke::new(2.0_f32, p.border))
-            } else {
-                (p.panel_bg, Stroke::new(1.0_f32, p.border))
-            };
-            painter.rect_filled(rect, CornerRadius::ZERO, fill);
-            painter.rect_stroke(rect, CornerRadius::ZERO, stroke, StrokeKind::Inside);
-        }
         ButtonShape::Flat => {
             let fill = if active {
                 p.sel_bg.gamma_multiply(0.28)
@@ -2376,8 +2859,6 @@ fn icon_btn(
         p.subtle.gamma_multiply(0.45)
     } else if active && shape == ButtonShape::Pill {
         rgb(0x2D6FE4)
-    } else if p.phantom && (active || hovered || pressed) {
-        Color32::WHITE
     } else {
         p.text
     };
@@ -2409,7 +2890,6 @@ fn icon_menu_button(
         match shape {
             ButtonShape::Round => Theme::Luna,
             ButtonShape::Pill => Theme::Macos,
-            ButtonShape::Flat if p.phantom => Theme::Phantom,
             ButtonShape::Flat => Theme::Windows10,
         },
         p.dark,
@@ -2739,6 +3219,14 @@ mod tests {
         missing.sort();
         missing.dedup();
         assert!(missing.is_empty(), "untranslated: {missing:?}");
+    }
+
+    #[test]
+    fn narrow_toolbar_moves_the_least_important_tools_first() {
+        let items = [(10.0, 0), (10.0, 1), (10.0, 5), (10.0, 3)];
+        assert_eq!(fitting(&items, 40.0), [true; 4]);
+        assert_eq!(fitting(&items, 25.0), [true, true, false, false]);
+        assert_eq!(fitting(&items, 0.0), [true, false, false, false]);
     }
 
     #[test]
