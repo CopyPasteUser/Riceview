@@ -11,7 +11,7 @@ Zoom, rotate, slideshow and an info panel. Written in Rust (egui); follows the r
 
 [Features](#features) · [Install](#install) · [Shortcuts](#shortcuts) · [Skins](#skins) · [Configuration](#configuration)
 
-**Linux** · **X11 and Wayland** · **MIT licensed**
+**Version 1.0** · **Linux** · **X11 and Wayland** · **MIT licensed**
 
 </div>
 
@@ -51,7 +51,11 @@ Zoom, rotate, slideshow and an info panel. Written in Rust (egui); follows the r
 
 ## Install
 
-Needs a current [Rust toolchain](https://rustup.rs/) and an X11 or Wayland session.
+**Finished program (Linux x86_64):** download the archive from
+[Releases](https://github.com/CopyPasteUser/Riceview/releases/latest), unpack it and run
+`./install.sh`. It installs for your user only; no root rights and no Rust needed.
+
+**From source:** needs a current [Rust toolchain](https://rustup.rs/).
 
 ```bash
 git clone https://github.com/CopyPasteUser/Riceview.git
