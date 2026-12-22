@@ -15,9 +15,9 @@ Zoom, rotate, slideshow and an info panel. Written in Rust (egui); follows the r
 
 </div>
 
-| Windows 10 | XP Luna |
+| Cobalt | Luna |
 | :---: | :---: |
-| [![RiceView in the Windows 10 look](docs/screenshots/windows10.png)](docs/screenshots/windows10.png) | [![RiceView in the XP Luna look](docs/screenshots/luna.png)](docs/screenshots/luna.png) |
+| [![RiceView in the Cobalt look](docs/screenshots/windows10.png)](docs/screenshots/windows10.png) | [![RiceView in the Luna look](docs/screenshots/luna.png)](docs/screenshots/luna.png) |
 | **Meridian (macOS-like)** | **Phantom** |
 | [![RiceView in the Meridian look](docs/screenshots/macos.png)](docs/screenshots/macos.png) | [![RiceView in the Phantom look](docs/screenshots/phantom.png)](docs/screenshots/phantom.png) |
 
@@ -94,7 +94,7 @@ Labels show `Ctrl` (German UI shows `Strg` / `Umschalt` / `Entf`).
 
 ## Skins
 
-- **Windows 10**: Photos-style top bar with flat vector icons and floating left/right arrows on
+- **Cobalt** ("Windows 10" in the theme menu): Photos-style top bar with flat vector icons and floating left/right arrows on
   the canvas. Complete light and dark palettes.
 - **Luna**: Windows Picture and Fax Viewer style — beige menu bar, sunken white canvas, centered
   bottom toolbar of round buttons and classic status bar. Stays light, like XP.
@@ -104,7 +104,7 @@ Labels show `Ctrl` (German UI shows `Strg` / `Umschalt` / `Entf`).
   slanted controls.
 - **System**: follows the active RiceBowl rice live: explicit `RICEBOWL_RICE` / `RICEBOWL_THEME`,
   then `base_theme` from `RICEBOWL_RICEFIELD_THEME_FILE`, then `RICEBOWL_DE_RECIPE`, falling back
-  to Windows 10.
+  to Cobalt.
 
 ## Configuration
 
