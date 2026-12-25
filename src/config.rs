@@ -72,6 +72,18 @@ impl Theme {
 /// 3. Live `base_theme` from `RICEBOWL_RICEFIELD_THEME_FILE` (updated on runtime switches).
 /// 4. Fallback `RICEBOWL_DE_RECIPE` (exported at login; may be stale after a runtime switch).
 pub fn detect_rice() -> Option<Theme> {
+    for key in ["RICEBOWL_RICE", "RICEBOWL_THEME"] {
+        if let Ok(val) = env::var(key)
+            && let Some(theme) = Theme::parse(&val).filter(|t| *t != Theme::System)
+        {
+            return Some(theme);
+        }
+    }
+    if let Some(active) = crate::active_theme::load()
+        && let Some(theme) = Theme::parse(&active.base_theme).filter(|t| *t != Theme::System)
+    {
+        return Some(theme);
+    }
     detect_rice_from(
         |key| env::var(key).ok(),
         |path| fs::read_to_string(path).ok(),
